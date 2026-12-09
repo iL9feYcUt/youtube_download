@@ -1,0 +1,10 @@
+name = "yt-dlp-github-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-09"
+
+[vars]
+GITHUB_OWNER = "YOUR_GITHUB_OWNER"
+GITHUB_REPO = "YOUR_REPOSITORY"
+GITHUB_REF = "main"
+WORKFLOW_FILE = "download.yml"
+ALLOWED_ORIGIN = "https://YOUR_GITHUB_OWNER.github.io"
