@@ -1,0 +1,48 @@
+name: YouTube download
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: YouTube video URL
+        required: true
+        type: string
+      format:
+        description: Output format
+        required: true
+        type: choice
+        options:
+          - mp4
+          - mp3
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install FFmpeg and yt-dlp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade yt-dlp
+      - name: Download MP3
+        if: inputs.format == 'mp3'
+        env:
+          VIDEO_URL: ${{ inputs.url }}
+        run: |
+          mkdir -p output
+          yt-dlp --no-playlist --max-filesize 500M -f "bestaudio/best" -x --audio-format mp3 --audio-quality 0 -o "output/%(title).150B.%(ext)s" "$VIDEO_URL"
+      - name: Download MP4
+        if: inputs.format == 'mp4'
+        env:
+          VIDEO_URL: ${{ inputs.url }}
+        run: |
+          mkdir -p output
+          yt-dlp --no-playlist --max-filesize 500M -f "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b" --merge-output-format mp4 -o "output/%(title).150B.%(ext)s" "$VIDEO_URL"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: download-output
+          path: output/*
+          if-no-files-found: error
+          retention-days: 1
