@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>YouTube MP4・MP3 ダウンロード</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;color-scheme:light dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:Canvas;color:CanvasText}main{width:min(100%,560px);border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:18px;padding:24px}h1{font-size:1.45rem}label{display:block;font-weight:650;margin:17px 0 7px}input,select,button{width:100%;padding:13px;border-radius:10px;font:inherit}input,select{border:1px solid color-mix(in srgb,CanvasText 28%,transparent);background:Canvas;color:CanvasText}button{border:0;background:#2563eb;color:white;font-weight:700;margin-top:20px;cursor:pointer}button:disabled{opacity:.5}#status{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:18px;line-height:1.6}.hint{font-size:.85rem;opacity:.75;line-height:1.6}.row{display:flex;gap:8px}.row button{width:auto;white-space:nowrap;background:#555;margin:0}
+</style></head><body><main>
+<h1>YouTube動画・音声ダウンロード</h1>
+<p>URLと形式を指定して、GitHub Actionsでyt-dlpを実行します。</p>
+<form id="form">
+<label for="url">YouTubeリンク</label><input id="url" type="url" required placeholder="https://www.youtube.com/watch?v=...">
+<label for="format">保存形式</label><select id="format"><option value="mp4">MP4（動画）</option><option value="mp3">MP3（音声）</option></select>
+<label for="token">GitHub Personal Access Token</label><input id="token" type="password" required autocomplete="off" placeholder="github_pat_..." >
+<p class="hint">トークンはこのページ内でのみ使用し、保存・送信先への第三者中継はしません。ページを閉じると入力欄は消えます。Fine-grained tokenで対象リポジトリのActions権限（Read and write）を設定してください。</p>
+<button id="submit" type="submit">ダウンロードを開始</button>
+</form><div id="status" role="status" aria-live="polite"></div>
+<p class="hint">完了したファイルはZIP形式で取得します。適法に取得できるコンテンツに限ってご利用ください。</p>
+</main>
+<script>
+const OWNER="il9feycut", REPO="youtube_download", BRANCH="main", WORKFLOW="download.yml";
+const API=`https://api.github.com/repos/${OWNER}/${REPO}`;
+const $=id=>document.getElementById(id), say=t=>$("status").textContent=t;
+function headers(token){return {Accept:"application/vnd.github+json",Authorization:`Bearer ${token}`,"X-GitHub-Api-Version":"2022-11-28"}}
+async function api(path,token,opts={}){const r=await fetch(API+path,{...opts,headers:{...headers(token),...(opts.headers||{})}});if(!r.ok){let msg="";try{const d=await r.json();msg=d.message||""}catch{}throw Error(`GitHub API ${r.status}${msg?": "+msg:""}`)}return r.status===204?null:r}
+$("form").addEventListener("submit",async e=>{
+ e.preventDefault();const button=$("submit"), token=$("token").value.trim(), videoUrl=$("url").value.trim(), format=$("format").value;
+ button.disabled=true;
+ try{
+  if(!/^https?:\/\/(www\.|m\.|music\.)?youtube\.com\/|^https?:\/\/youtu\.be\//i.test(videoUrl))throw Error("YouTubeのURLを入力してください。");
+  say("GitHub Actionsを起動しています…");
+  const dispatch=await api(`/actions/workflows/${WORKFLOW}/dispatches`,token,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ref:BRANCH,inputs:{url:videoUrl,format}})});
+  // GitHub REST returns the run ID on current API versions; when unavailable, locate the newest run shortly after dispatch.
+  let runId=dispatch?.workflow_run_id;
+  if(!runId){
+   for(let i=0;i<12&&!runId;i++){await new Promise(r=>setTimeout(r,2500));const rr=await api(`/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(BRANCH)}&per_page=10`,token);runId=rr.workflow_runs?.[0]?.id;}
+  }
+  if(!runId)throw Error("ワークフローは起動しましたが、実行IDを取得できませんでした。GitHub Actionsを確認してください。");
+  say("GitHub Actionsで処理中です…");
+  let run;
+  for(let i=0;i<180;i++){
+   await new Promise(r=>setTimeout(r,5000));
+   run=await (await api(`/actions/runs/${runId}`,token)).json();
+   if(run.status==="completed")break;
+   say(`処理中です… ${Math.floor((i+1)*5/60)}分経過`);
+  }
+  if(!run||run.status!=="completed")throw Error("待機時間を超えました。GitHub Actionsでは処理が続いている可能性があります。");
+  if(run.conclusion!=="success")throw Error(`処理に失敗しました（${run.conclusion}）。GitHub Actionsのログを確認してください。`);
+  say("完成ファイルを取得しています…");
+  const ar=await (await api(`/actions/runs/${runId}/artifacts`,token)).json();
+  const artifact=ar.artifacts?.find(a=>a.name==="download-output"&&!a.expired);
+  if(!artifact)throw Error("成果物が見つかりません。Actionsの実行ログを確認してください。");
+  const response=await api(`/actions/artifacts/${artifact.id}/zip`,token);
+  const blob=await response.blob();
+  const objectUrl=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=objectUrl;a.download=`youtube-${format}-${runId}.zip`;a.textContent="ZIPファイルを保存";
+  a.style.display="inline-block";a.style.marginTop="12px";a.style.color="#60a5fa";a.style.fontWeight="700";
+  $("status").replaceChildren(document.createTextNode("処理が完了しました。 "),a);
+ }catch(err){say("エラー: "+err.message)}finally{button.disabled=false;$("token").value=""}
+});
+</script></body></html>
