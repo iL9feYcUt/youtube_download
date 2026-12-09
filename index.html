@@ -25,13 +25,47 @@ $("form").addEventListener("submit",async e=>{
  button.disabled=true;
  try{
   if(!/^https?:\/\/(www\.|m\.|music\.)?youtube\.com\/|^https?:\/\/youtu\.be\//i.test(videoUrl))throw Error("YouTubeのURLを入力してください。");
-  say("GitHub Actionsを起動しています…");
-  const dispatch=await api(`/actions/workflows/${WORKFLOW}/dispatches`,token,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ref:BRANCH,inputs:{url:videoUrl,format}})});
-  // GitHub REST returns the run ID on current API versions; when unavailable, locate the newest run shortly after dispatch.
-  let runId=dispatch?.workflow_run_id;
-  if(!runId){
-   for(let i=0;i<12&&!runId;i++){await new Promise(r=>setTimeout(r,2500));const rr=await api(`/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(BRANCH)}&per_page=10`,token);runId=rr.workflow_runs?.[0]?.id;}
-  }
+  
+   say("GitHub Actionsを起動しています…");
+
+   // 起動前の時刻を記録
+   const dispatchStartedAt = Date.now();
+
+   // workflow_dispatchを実行（成功時は204 No Content）
+   await api(`/actions/workflows/${WORKFLOW}/dispatches`, token, {
+     method: "POST",
+     headers: {"Content-Type": "application/json"},
+     body: JSON.stringify({
+       ref: BRANCH,
+       inputs: {url: videoUrl, format}
+     })
+   });
+
+   // 実行一覧への反映を最大2分間待つ
+   let runId = null;
+
+   for (let i = 0; i < 60 && !runId; i++) {
+     await new Promise(r => setTimeout(r, 2000));
+
+     const rr = await (
+       await api(
+         `/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(BRANCH)}&per_page=20`,
+         token
+       )
+     ).json();
+
+     const run = rr.workflow_runs?.find(
+       r => Date.parse(r.created_at) >= dispatchStartedAt - 15000
+     );
+
+     if (run) runId = run.id;
+   }
+
+   if (!runId) {
+     throw Error(
+       "ワークフローの起動は成功しましたが、2分以内に実行IDを確認できませんでした。GitHub Actionsの実行履歴を確認してください。"
+     );
+   }
   if(!runId)throw Error("ワークフローは起動しましたが、実行IDを取得できませんでした。GitHub Actionsを確認してください。");
   say("GitHub Actionsで処理中です…");
   let run;
